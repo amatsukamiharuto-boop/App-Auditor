@@ -1,0 +1,253 @@
+-- Kompatibel SQLite 3.18 (Android 8.0): tanpa UPSERT / window function.
+-- Nama kolom memakai camelCase agar properti hasil generate pasti sama dengan nama kolom.
+
+CREATE TABLE project (
+    id             TEXT NOT NULL PRIMARY KEY,
+    name           TEXT NOT NULL,
+    description    TEXT,
+    sourceType     TEXT NOT NULL,
+    sourceUri      TEXT NOT NULL,
+    platformHint   TEXT,
+    targetBaseUrl  TEXT,
+    dastAuthorized INTEGER NOT NULL DEFAULT 0,
+    logSourceUri   TEXT,
+    archived       INTEGER NOT NULL DEFAULT 0,
+    createdAt      INTEGER NOT NULL,
+    updatedAt      INTEGER NOT NULL
+);
+CREATE INDEX idx_project_archived ON project(archived, updatedAt DESC);
+
+CREATE TABLE scanJob (
+    id              TEXT NOT NULL PRIMARY KEY,
+    projectId       TEXT NOT NULL,
+    scanType        TEXT NOT NULL,
+    status          TEXT NOT NULL,
+    progressPercent INTEGER NOT NULL DEFAULT 0,
+    currentStage    TEXT,
+    configJson      TEXT NOT NULL DEFAULT '{}',
+    engineVersion   TEXT NOT NULL,
+    healthScore     INTEGER,
+    criticalCount   INTEGER NOT NULL DEFAULT 0,
+    highCount       INTEGER NOT NULL DEFAULT 0,
+    mediumCount     INTEGER NOT NULL DEFAULT 0,
+    lowCount        INTEGER NOT NULL DEFAULT 0,
+    filesScanned    INTEGER NOT NULL DEFAULT 0,
+    errorMessage    TEXT,
+    queuedAt        INTEGER NOT NULL,
+    startedAt       INTEGER,
+    finishedAt      INTEGER,
+    FOREIGN KEY (projectId) REFERENCES project(id) ON DELETE CASCADE
+);
+CREATE INDEX idx_scan_project ON scanJob(projectId, queuedAt DESC);
+CREATE INDEX idx_scan_status ON scanJob(status);
+
+CREATE TABLE finding (
+    id          TEXT NOT NULL PRIMARY KEY,
+    scanJobId   TEXT NOT NULL,
+    category    TEXT NOT NULL,
+    ruleId      TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    description TEXT NOT NULL,
+    severity    TEXT NOT NULL,
+    confidence  TEXT NOT NULL DEFAULT 'MEDIUM',
+    filePath    TEXT,
+    lineStart   INTEGER,
+    lineEnd     INTEGER,
+    snippet     TEXT,
+    endpoint    TEXT,
+    cweId       TEXT,
+    owaspRef    TEXT,
+    remediation TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'OPEN',
+    createdAt   INTEGER NOT NULL,
+    FOREIGN KEY (scanJobId) REFERENCES scanJob(id) ON DELETE CASCADE
+);
+CREATE INDEX idx_finding_job_sev ON finding(scanJobId, severity);
+CREATE INDEX idx_finding_job_cat ON finding(scanJobId, category);
+CREATE INDEX idx_finding_fp ON finding(fingerprint);
+
+CREATE TABLE errorGroup (
+    id              TEXT NOT NULL PRIMARY KEY,
+    scanJobId       TEXT NOT NULL,
+    signatureHash   TEXT NOT NULL,
+    exceptionType   TEXT NOT NULL,
+    messageSample   TEXT NOT NULL,
+    stackSample     TEXT,
+    sourceLog       TEXT,
+    occurrenceCount INTEGER NOT NULL,
+    firstSeen       INTEGER,
+    lastSeen        INTEGER,
+    severity        TEXT NOT NULL,
+    rootCause       TEXT,
+    recommendation  TEXT,
+    FOREIGN KEY (scanJobId) REFERENCES scanJob(id) ON DELETE CASCADE
+);
+CREATE INDEX idx_errgrp_job_count ON errorGroup(scanJobId, occurrenceCount DESC);
+
+CREATE TABLE performanceMetric (
+    id                TEXT NOT NULL PRIMARY KEY,
+    scanJobId         TEXT NOT NULL,
+    metricKey         TEXT NOT NULL,
+    metricValue       REAL NOT NULL,
+    unit              TEXT NOT NULL,
+    thresholdWarn     REAL,
+    thresholdCritical REAL,
+    rating            TEXT NOT NULL,
+    detailsJson       TEXT,
+    measuredAt        INTEGER NOT NULL,
+    FOREIGN KEY (scanJobId) REFERENCES scanJob(id) ON DELETE CASCADE
+);
+CREATE INDEX idx_perf_job ON performanceMetric(scanJobId, metricKey);
+
+CREATE TABLE accessibilityIssue (
+    id            TEXT NOT NULL PRIMARY KEY,
+    scanJobId     TEXT NOT NULL,
+    checkId       TEXT NOT NULL,
+    wcagRef       TEXT,
+    severity      TEXT NOT NULL,
+    description   TEXT NOT NULL,
+    filePath      TEXT,
+    lineStart     INTEGER,
+    elementRef    TEXT,
+    measuredValue REAL,
+    expectedValue REAL,
+    remediation   TEXT NOT NULL,
+    createdAt     INTEGER NOT NULL,
+    FOREIGN KEY (scanJobId) REFERENCES scanJob(id) ON DELETE CASCADE
+);
+CREATE INDEX idx_a11y_job ON accessibilityIssue(scanJobId, severity);
+
+CREATE TABLE report (
+    id         TEXT NOT NULL PRIMARY KEY,
+    scanJobId  TEXT NOT NULL,
+    format     TEXT NOT NULL,
+    fileUri    TEXT NOT NULL,
+    fileSize   INTEGER NOT NULL DEFAULT 0,
+    createdAt  INTEGER NOT NULL,
+    FOREIGN KEY (scanJobId) REFERENCES scanJob(id) ON DELETE CASCADE
+);
+CREATE INDEX idx_report_job ON report(scanJobId, createdAt DESC);
+
+-- ===================== PROJECT =====================
+insertProject:
+INSERT INTO project(id, name, description, sourceType, sourceUri, platformHint, targetBaseUrl, dastAuthorized, logSourceUri, archived, createdAt, updatedAt)
+VALUES (:id, :name, :description, :sourceType, :sourceUri, :platformHint, :targetBaseUrl, :dastAuthorized, :logSourceUri, 0, :createdAt, :createdAt);
+
+-- UPDATE (bukan INSERT OR REPLACE) agar ON DELETE CASCADE tidak menghapus riwayat scan.
+updateProject:
+UPDATE project SET name = :name, description = :description, sourceType = :sourceType, sourceUri = :sourceUri,
+    platformHint = :platformHint, targetBaseUrl = :targetBaseUrl, dastAuthorized = :dastAuthorized,
+    logSourceUri = :logSourceUri, updatedAt = :updatedAt
+WHERE id = :id;
+
+selectProjects:
+SELECT * FROM project WHERE archived = 0 ORDER BY updatedAt DESC;
+
+selectProjectById:
+SELECT * FROM project WHERE id = :id;
+
+deleteProject:
+DELETE FROM project WHERE id = :id;
+
+-- ===================== SCAN JOB =====================
+insertScan:
+INSERT INTO scanJob(id, projectId, scanType, status, configJson, engineVersion, queuedAt)
+VALUES (:id, :projectId, :scanType, 'QUEUED', :configJson, :engineVersion, :queuedAt);
+
+markScanRunning:
+UPDATE scanJob SET status = 'RUNNING', startedAt = :startedAt WHERE id = :id;
+
+updateScanProgress:
+UPDATE scanJob SET progressPercent = :progressPercent, currentStage = :currentStage WHERE id = :id;
+
+finishScan:
+UPDATE scanJob SET status = :status, progressPercent = :progressPercent, healthScore = :healthScore,
+    criticalCount = :criticalCount, highCount = :highCount, mediumCount = :mediumCount, lowCount = :lowCount,
+    filesScanned = :filesScanned, errorMessage = :errorMessage, finishedAt = :finishedAt, currentStage = NULL
+WHERE id = :id;
+
+markInterruptedScans:
+UPDATE scanJob SET status = 'FAILED', errorMessage = 'Aplikasi berhenti saat scan berjalan', finishedAt = :finishedAt
+WHERE status IN ('RUNNING', 'QUEUED');
+
+selectScansByProject:
+SELECT * FROM scanJob WHERE projectId = :projectId ORDER BY queuedAt DESC;
+
+selectScanById:
+SELECT * FROM scanJob WHERE id = :id;
+
+selectPreviousCompletedScan:
+SELECT * FROM scanJob WHERE projectId = :projectId AND status = 'COMPLETED' AND queuedAt < :queuedAt
+ORDER BY queuedAt DESC LIMIT 1;
+
+deleteScan:
+DELETE FROM scanJob WHERE id = :id;
+
+-- ===================== FINDING =====================
+insertFinding:
+INSERT INTO finding(id, scanJobId, category, ruleId, title, description, severity, confidence, filePath, lineStart, lineEnd,
+    snippet, endpoint, cweId, owaspRef, remediation, fingerprint, status, createdAt)
+VALUES (:id, :scanJobId, :category, :ruleId, :title, :description, :severity, :confidence, :filePath, :lineStart, :lineEnd,
+    :snippet, :endpoint, :cweId, :owaspRef, :remediation, :fingerprint, :status, :createdAt);
+
+selectFindings:
+SELECT * FROM finding
+WHERE scanJobId = :scanJobId
+  AND (:severity IS NULL OR severity = :severity)
+  AND (:category IS NULL OR category = :category)
+ORDER BY CASE severity WHEN 'CRITICAL' THEN 0 WHEN 'HIGH' THEN 1 WHEN 'MEDIUM' THEN 2 ELSE 3 END, filePath, lineStart
+LIMIT :limit OFFSET :offset;
+
+countFindings:
+SELECT COUNT(*) FROM finding
+WHERE scanJobId = :scanJobId
+  AND (:severity IS NULL OR severity = :severity)
+  AND (:category IS NULL OR category = :category);
+
+selectAllFindings:
+SELECT * FROM finding WHERE scanJobId = :scanJobId
+ORDER BY CASE severity WHEN 'CRITICAL' THEN 0 WHEN 'HIGH' THEN 1 WHEN 'MEDIUM' THEN 2 ELSE 3 END, filePath, lineStart;
+
+selectFingerprints:
+SELECT fingerprint FROM finding WHERE scanJobId = :scanJobId;
+
+updateFindingStatus:
+UPDATE finding SET status = :status WHERE id = :id;
+
+-- ===================== ERROR GROUP =====================
+insertErrorGroup:
+INSERT INTO errorGroup(id, scanJobId, signatureHash, exceptionType, messageSample, stackSample, sourceLog, occurrenceCount,
+    firstSeen, lastSeen, severity, rootCause, recommendation)
+VALUES (:id, :scanJobId, :signatureHash, :exceptionType, :messageSample, :stackSample, :sourceLog, :occurrenceCount,
+    :firstSeen, :lastSeen, :severity, :rootCause, :recommendation);
+
+selectErrorGroups:
+SELECT * FROM errorGroup WHERE scanJobId = :scanJobId ORDER BY occurrenceCount DESC;
+
+-- ===================== PERFORMANCE =====================
+insertMetric:
+INSERT INTO performanceMetric(id, scanJobId, metricKey, metricValue, unit, thresholdWarn, thresholdCritical, rating, detailsJson, measuredAt)
+VALUES (:id, :scanJobId, :metricKey, :metricValue, :unit, :thresholdWarn, :thresholdCritical, :rating, :detailsJson, :measuredAt);
+
+selectMetrics:
+SELECT * FROM performanceMetric WHERE scanJobId = :scanJobId ORDER BY metricKey;
+
+-- ===================== ACCESSIBILITY =====================
+insertA11y:
+INSERT INTO accessibilityIssue(id, scanJobId, checkId, wcagRef, severity, description, filePath, lineStart, elementRef,
+    measuredValue, expectedValue, remediation, createdAt)
+VALUES (:id, :scanJobId, :checkId, :wcagRef, :severity, :description, :filePath, :lineStart, :elementRef,
+    :measuredValue, :expectedValue, :remediation, :createdAt);
+
+selectA11y:
+SELECT * FROM accessibilityIssue WHERE scanJobId = :scanJobId
+ORDER BY CASE severity WHEN 'CRITICAL' THEN 0 WHEN 'HIGH' THEN 1 WHEN 'MEDIUM' THEN 2 ELSE 3 END, filePath, lineStart;
+
+-- ===================== REPORT =====================
+insertReport:
+INSERT INTO report(id, scanJobId, format, fileUri, fileSize, createdAt)
+VALUES (:id, :scanJobId, :format, :fileUri, :fileSize, :createdAt);
+
+selectReports:
+SELECT * FROM report WHERE scanJobId = :scanJobId ORDER BY createdAt DESC;

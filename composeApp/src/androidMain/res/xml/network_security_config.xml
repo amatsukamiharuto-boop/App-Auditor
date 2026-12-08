@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Cleartext (HTTP) diizinkan karena App Auditor harus bisa memeriksa target HTTP milik pengguna
+  (DAST akan melaporkannya sebagai temuan). DAST hanya berjalan jika pengguna mencentang otorisasi.
+  Jika Anda tidak membutuhkan target HTTP, ubah menjadi false.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

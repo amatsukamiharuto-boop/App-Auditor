@@ -1,0 +1,6 @@
+-dontwarn org.slf4j.**
+-dontwarn io.ktor.**
+-keep class io.ktor.client.engine.** { *; }
+-keepclassmembers class **$$serializer { *; }
+-keepclasseswithmembers class id.appauditor.** { kotlinx.serialization.KSerializer serializer(...); }
+-dontwarn com.lowagie.**
