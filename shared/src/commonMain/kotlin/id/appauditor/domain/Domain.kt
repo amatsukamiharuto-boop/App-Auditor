@@ -7,6 +7,8 @@ import id.appauditor.engine.perfa11y.PerformanceEngine
 import id.appauditor.engine.quality.DuplicateEngine
 import id.appauditor.engine.quality.LintEngine
 import id.appauditor.engine.quality.LogEngine
+import id.appauditor.engine.security.ApkLibraryEngine
+import id.appauditor.engine.security.ApkStringsEngine
 import id.appauditor.engine.security.DastEngine
 import id.appauditor.engine.security.DependencyEngine
 import id.appauditor.engine.security.ManifestEngine
@@ -41,7 +43,21 @@ object HealthScoreCalculator {
 }
 
 object ScanPlan {
-    fun engineIds(type: ScanType): List<String> = when (type) {
+    const val INSTALLED = "INSTALLED_APP"
+
+    /** Tipe scan yang bermakna untuk jenis sumber tertentu. */
+    fun supportedTypes(sourceType: String): List<ScanType> =
+        if (sourceType == INSTALLED) listOf(ScanType.FULL, ScanType.SECURITY_ONLY, ScanType.PERF_A11Y) else ScanType.entries.toList()
+
+    fun engineIds(type: ScanType, sourceType: String = "LOCAL_DIRECTORY"): List<String> =
+        if (sourceType == INSTALLED) when (type) {
+            ScanType.FULL -> listOf("APP_MANIFEST", "APK_STR", "APK_LIB", "DAST", "PERF")
+            ScanType.SECURITY_ONLY -> listOf("APP_MANIFEST", "APK_STR", "APK_LIB", "DAST")
+            ScanType.PERF_A11Y -> listOf("PERF")
+            ScanType.ERROR_QUALITY -> emptyList()
+        } else sourceEngineIds(type)
+
+    private fun sourceEngineIds(type: ScanType): List<String> = when (type) {
         ScanType.FULL -> listOf("SAST", "DEP", "MANIFEST", "DAST", "LINT", "DUP", "LOG", "PERF", "A11Y")
         ScanType.SECURITY_ONLY -> listOf("SAST", "DEP", "MANIFEST", "DAST")
         ScanType.ERROR_QUALITY -> listOf("LINT", "DUP", "LOG")
@@ -49,7 +65,8 @@ object ScanPlan {
     }
 
     fun defaultEngines(): List<AuditEngine> = listOf(
-        SastEngine(), DependencyEngine(), ManifestEngine(), DastEngine(), LintEngine(), DuplicateEngine(), LogEngine(), PerformanceEngine(), A11yEngine()
+        SastEngine(), DependencyEngine(), ManifestEngine(), DastEngine(), LintEngine(), DuplicateEngine(), LogEngine(), PerformanceEngine(), A11yEngine(),
+        ApkStringsEngine(), ApkLibraryEngine()
     )
 }
 
@@ -118,7 +135,7 @@ class ScanOrchestrator(
             val logEntries = logProvider?.walk(FileFilter()) ?: emptyList()
 
             val ctx = AuditContext(scanId, project, config, provider, entries, logProvider, logEntries)
-            val order = ScanPlan.engineIds(scan.scanType)
+            val order = ScanPlan.engineIds(scan.scanType, project.sourceType)
             val selected = order.mapNotNull { id -> engines.firstOrNull { it.id == id } }
             if (selected.isEmpty()) { finish(ScanStatus.FAILED, "Tidak ada engine untuk tipe scan ini"); return }
 

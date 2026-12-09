@@ -1,6 +1,8 @@
 package id.appauditor.platform
 
 import app.cash.sqldelight.db.SqlDriver
+import id.appauditor.engine.AuditEngine
+import id.appauditor.model.InstalledAppInfo
 import id.appauditor.reporting.ReportLine
 import id.appauditor.vfs.SourceProvider
 
@@ -27,4 +29,11 @@ interface PlatformServices {
 
     /** Dipanggil saat scan mulai/selesai agar Android bisa memakai foreground service. */
     fun onScanActivity(active: Boolean, percent: Int, text: String)
+
+    /** Mode "audit aplikasi terinstal" (hanya Android). */
+    val supportsInstalledApps: Boolean get() = false
+    fun listInstalledApps(): List<InstalledAppInfo> = emptyList()
+
+    /** Engine khusus platform (mis. pembaca PackageManager di Android). */
+    fun extraEngines(): List<AuditEngine> = emptyList()
 }

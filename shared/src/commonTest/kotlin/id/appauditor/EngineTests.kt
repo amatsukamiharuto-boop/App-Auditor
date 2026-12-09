@@ -6,6 +6,8 @@ import id.appauditor.engine.perfa11y.A11yEngine
 import id.appauditor.engine.perfa11y.ContrastChecker
 import id.appauditor.engine.quality.BracketChecker
 import id.appauditor.engine.quality.LogEngine
+import id.appauditor.engine.security.ApkStringsEngine
+import id.appauditor.engine.security.StringScanner
 import id.appauditor.engine.security.DependencyEngine
 import id.appauditor.engine.security.SastEngine
 import id.appauditor.model.*
@@ -90,5 +92,24 @@ class EngineTests {
         assertTrue(compareVersions("1.10", "1.9") > 0)
         assertEquals("\"'=cmd\"", CsvExporter.cell("=cmd"))
         assertEquals("\"a\"\"b\"", CsvExporter.cell("a\"b"))
+    }
+
+    @Test fun stringScannerAsciiAndUtf16() {
+        val found = ArrayList<String>()
+        val sc = StringScanner(minLen = 6) { found += it }
+        val ascii = "xx\u0000\u0000hello_world\u0000".encodeToByteArray()
+        val utf16 = "\u0000\u0000".encodeToByteArray() + "secret_key".flatMap { listOf(it.code.toByte(), 0.toByte()) }.toByteArray() + byteArrayOf(0, 0, 1)
+        sc.feed(ascii, ascii.size); sc.feed(utf16, utf16.size); sc.finish()
+        assertTrue("hello_world" in found)
+        assertTrue("secret_key" in found)
+    }
+
+    @Test fun apkStringsFindsAwsKeyAndRedacts() = runTest {
+        val ctx = ctxOf(mapOf("classes.dex" to "\u0000\u0000AKIAIOSFODNN7EXAMPLE\u0000 http://api.contoh-app.com/v1 \u0000AES/ECB/PKCS5Padding\u0000"))
+        val ev = ApkStringsEngine().run(ctx).toList()
+        val f = ev.filterIsInstance<EngineEvent.FindingFound>().map { it.finding }
+        assertTrue(f.any { it.ruleId == "SEC-SECRET-002" && it.snippet?.contains("IOSFODNN7") == false })
+        assertTrue(f.any { it.ruleId == "APK-CRYPTO-001" })
+        assertTrue(f.any { it.ruleId == "APK-NET-001" })
     }
 }

@@ -9,7 +9,7 @@ class ManifestEngine : AuditEngine {
     override val id = "MANIFEST"
     override val displayName = "Permission & Manifest Android"
 
-    private val riskyPerms = mapOf(
+    internal val riskyPerms = mapOf(
         "MANAGE_EXTERNAL_STORAGE" to Severity.MEDIUM, "SYSTEM_ALERT_WINDOW" to Severity.MEDIUM,
         "READ_SMS" to Severity.MEDIUM, "SEND_SMS" to Severity.MEDIUM, "RECEIVE_SMS" to Severity.MEDIUM,
         "READ_CALL_LOG" to Severity.MEDIUM, "WRITE_CALL_LOG" to Severity.MEDIUM,

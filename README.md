@@ -56,9 +56,18 @@ Deterministik, 0–100, dan satu kategori tidak bisa menjatuhkan skor ke 0 sendi
 - Laporan disimpan di `getExternalFilesDir()` (tanpa izin) dan dibagikan via `FileProvider`.
 - `network_security_config.xml` mengizinkan cleartext agar target HTTP dapat diaudit. Ubah ke `false` bila tidak perlu.
 
+## Audit aplikasi terinstal (Android)
+Di form proyek pilih **Aplikasi terinstal** → pilih dari daftar. Audit membaca APK yang terpasang (base + split) langsung dari perangkat:
+- **APP_MANIFEST** (PackageManager): debuggable, allowBackup, cleartext, targetSdk, permission sensitif (+status diberikan), service/receiver/provider ter-export, tanda tangan (debug key, RSA < 2048, hash lemah, kedaluwarsa).
+- **APK_STR**: string di `classes*.dex`, `resources.arsc`, assets, res/raw, `.so` → secret (AWS/PEM/token/JWT/DB URL/Google key), URL HTTP, indikator API berisiko; daftar host backend.
+- **APK_LIB**: library Maven (`pom.properties`) vs advisori + cek ABI 64-bit.
+- **PERF**: ukuran APK, aset terbesar.
+Tidak tersedia untuk APK terinstal: lint, duplikasi, analisis log, aksesibilitas layout (layout di APK berformat biner). Hanya audit aplikasi milik Anda atau yang Anda berwenang. Izin `QUERY_ALL_PACKAGES` dibatasi kebijakan Google Play.
+
 ## Batasan versi 1.0 (jujur)
 - Belum dikompilasi di lingkungan penyusun (tanpa akses Maven) — build pertama mungkin butuh perbaikan kecil.
-- Sumber proyek: **folder**. Belum ada pembaca ZIP/APK/AAB maupun sumber URL-saja.
+- Sumber: **folder** atau **aplikasi terinstal**. Belum ada pembaca file ZIP/APK/AAB lepas.
+- Tanpa dekompilasi: temuan di dalam APK berbasis string, bukan analisis kode; false positive/negative mungkin terjadi pada aplikasi yang di-obfuscate.
 - Pengukuran startup/memori runtime belum ada (butuh instrumentasi perangkat); yang ada: aset, bundle, respons, payload.
 - DAST: belum membaca tanggal kedaluwarsa sertifikat; hanya mendeteksi kegagalan validasi TLS.
 - Belum ada tabel suppression rule & WorkManager (scan terjadwal); status temuan (OPEN/ACK/FALSE_POSITIVE/FIXED) sudah ada.

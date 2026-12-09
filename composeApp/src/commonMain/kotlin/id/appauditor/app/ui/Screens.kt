@@ -22,6 +22,9 @@ import id.appauditor.app.DashboardState
 import id.appauditor.model.*
 import id.appauditor.util.formatBytes
 import id.appauditor.util.formatTime
+import id.appauditor.domain.ScanPlan
+import id.appauditor.vfs.ioDispatcher
+import kotlinx.coroutines.withContext
 
 // ===================================================== PROYEK
 @Composable
@@ -63,6 +66,7 @@ fun ProjectFormScreen(c: AppController, projectId: String?) {
     var platform by remember { mutableStateOf<String?>(null) }
     var url by remember { mutableStateOf("") }
     var dast by remember { mutableStateOf(false) }
+    var showPicker by remember { mutableStateOf(false) }
 
     LaunchedEffect(projectId) {
         if (projectId != null) {
@@ -80,15 +84,35 @@ fun ProjectFormScreen(c: AppController, projectId: String?) {
         OutlinedTextField(name, { name = it }, label = { Text("Nama proyek") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(desc, { desc = it }, label = { Text("Deskripsi (opsional)") }, modifier = Modifier.fillMaxWidth())
 
-        Text("Sumber kode (folder)", fontWeight = FontWeight.SemiBold)
-        Text(if (source.isBlank()) "Belum dipilih" else c.services.displayName(source), fontSize = 13.sp)
-        OutlinedButton(onClick = { c.services.pickDirectory { if (it != null) source = it } }) { Text("Pilih folder proyek") }
+        val isApp = source.startsWith("app://")
+        if (c.services.supportsInstalledApps) {
+            Text("Jenis sumber", fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(selected = !isApp, onClick = { if (isApp) source = "" }, label = { Text("Folder source code") })
+                FilterChip(selected = isApp, onClick = { showPicker = true }, label = { Text("Aplikasi terinstal") })
+            }
+        }
+        if (isApp) {
+            Text(c.services.displayName(source), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            OutlinedButton(onClick = { showPicker = true }) { Text("Ganti aplikasi") }
+            Text("Audit membaca APK yang terpasang di perangkat ini: izin, flag keamanan, tanda tangan, komponen ter-export, library rentan, serta secret/URL di dalam APK. Kode sumber, lint, dan log runtime tidak tersedia untuk APK terinstal.",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            Text("Sumber kode (folder)", fontWeight = FontWeight.SemiBold)
+            Text(if (source.isBlank()) "Belum dipilih" else c.services.displayName(source), fontSize = 13.sp)
+            OutlinedButton(onClick = { c.services.pickDirectory { if (it != null) source = it } }) { Text("Pilih folder proyek") }
 
-        Text("Folder log (opsional)", fontWeight = FontWeight.SemiBold)
-        Text(if (logSource.isBlank()) "Tidak ada — file .log di folder proyek tetap dibaca" else c.services.displayName(logSource), fontSize = 13.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { c.services.pickDirectory { if (it != null) logSource = it } }) { Text("Pilih folder log") }
-            if (logSource.isNotBlank()) TextButton(onClick = { logSource = "" }) { Text("Hapus") }
+            Text("Folder log (opsional)", fontWeight = FontWeight.SemiBold)
+            Text(if (logSource.isBlank()) "Tidak ada — file .log di folder proyek tetap dibaca" else c.services.displayName(logSource), fontSize = 13.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { c.services.pickDirectory { if (it != null) logSource = it } }) { Text("Pilih folder log") }
+                if (logSource.isNotBlank()) TextButton(onClick = { logSource = "" }) { Text("Hapus") }
+            }
+        }
+        if (showPicker) AppPickerDialog(c, onDismiss = { showPicker = false }) { a ->
+            source = "app://${a.packageName}"; logSource = ""; platform = "ANDROID"
+            if (name.isBlank()) name = a.label
+            showPicker = false
         }
 
         Text("Platform", fontWeight = FontWeight.SemiBold)
@@ -132,7 +156,7 @@ fun ProjectDetailScreen(c: AppController, projectId: String) {
             }
             SectionTitle("Jenis scan")
         }
-        items(ScanType.entries.toList(), key = { it.name }) { t ->
+        items(ScanPlan.supportedTypes(p.sourceType), key = { it.name }) { t ->
             Row(Modifier.fillMaxWidth().clickable { type = t }, verticalAlignment = Alignment.CenterVertically) {
                 RadioButton(selected = type == t, onClick = { type = t })
                 Column { Text(t.label, fontWeight = FontWeight.Medium); Text(t.description, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -348,4 +372,39 @@ fun FindingDetailScreen(c: AppController) {
             }
         }
     }
+}
+
+@Composable
+fun AppPickerDialog(c: AppController, onDismiss: () -> Unit, onPick: (InstalledAppInfo) -> Unit) {
+    var apps by remember { mutableStateOf<List<InstalledAppInfo>?>(null) }
+    var query by remember { mutableStateOf("") }
+    var showSystem by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { apps = withContext(ioDispatcher) { c.services.listInstalledApps() } }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Pilih aplikasi terinstal") },
+        text = {
+            Column {
+                OutlinedTextField(query, { query = it }, label = { Text("Cari nama atau package") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(showSystem, { showSystem = it }); Text("Tampilkan aplikasi sistem", fontSize = 13.sp)
+                }
+                val list = apps
+                if (list == null) CircularProgressIndicator(Modifier.padding(16.dp)) else {
+                    val shown = list.filter { (showSystem || !it.isSystem) && (query.isBlank() || it.label.contains(query, true) || it.packageName.contains(query, true)) }
+                    if (shown.isEmpty()) Text("Tidak ada aplikasi yang cocok. Jika daftar kosong, perangkat mungkin membatasi izin QUERY_ALL_PACKAGES.", fontSize = 12.sp)
+                    LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                        items(shown, key = { it.packageName }) { a ->
+                            Column(Modifier.fillMaxWidth().clickable { onPick(a) }.padding(vertical = 8.dp)) {
+                                Text(a.label, fontWeight = FontWeight.Medium)
+                                Text("${a.packageName} • v${a.versionName ?: "?"} • ${formatBytes(a.apkBytes)}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Tutup") } }
+    )
 }

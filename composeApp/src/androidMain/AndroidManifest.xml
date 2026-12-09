@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Diperlukan untuk daftar aplikasi terinstal (Android 11+). Kebijakan Google Play membatasi izin ini;
+         untuk distribusi Play gunakan <queries> atau ajukan deklarasi. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
     <application
         android:name=".AppAuditorApplication"

@@ -6,6 +6,11 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import app.cash.sqldelight.db.SqlDriver
 import id.appauditor.AndroidPdfRenderer
+import id.appauditor.InstalledAppEngine
+import id.appauditor.InstalledApps
+import id.appauditor.engine.AuditEngine
+import id.appauditor.model.InstalledAppInfo
+import id.appauditor.vfs.InstalledApkSourceProvider
 import id.appauditor.createAndroidDriver
 import id.appauditor.platform.PlatformServices
 import id.appauditor.reporting.ReportLine
@@ -20,7 +25,13 @@ class AndroidPlatformServices(private val app: Application) : PlatformServices {
     var directoryPicker: (((String?) -> Unit) -> Unit)? = null
 
     override fun createDriver(): SqlDriver = createAndroidDriver(app)
-    override fun createProvider(uri: String): SourceProvider = SafSourceProvider(app, Uri.parse(uri))
+    override fun createProvider(uri: String): SourceProvider =
+        if (uri.startsWith(InstalledApps.PREFIX)) InstalledApkSourceProvider(app, InstalledApps.packageOf(uri))
+        else SafSourceProvider(app, Uri.parse(uri))
+
+    override val supportsInstalledApps: Boolean get() = true
+    override fun listInstalledApps(): List<InstalledAppInfo> = InstalledApps.list(app)
+    override fun extraEngines(): List<AuditEngine> = listOf(InstalledAppEngine(app))
 
     override fun pickDirectory(onPicked: (String?) -> Unit) {
         val picker = directoryPicker
@@ -28,6 +39,7 @@ class AndroidPlatformServices(private val app: Application) : PlatformServices {
     }
 
     override fun displayName(uri: String): String =
+        if (uri.startsWith(InstalledApps.PREFIX)) InstalledApps.label(app, InstalledApps.packageOf(uri)) else
         try { Uri.decode(Uri.parse(uri).lastPathSegment ?: uri) } catch (e: Exception) { uri }
 
     private fun reportsDir(): File {

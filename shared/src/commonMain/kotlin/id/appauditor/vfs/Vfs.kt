@@ -71,3 +71,6 @@ class InMemorySourceProvider(private val files: Map<String, String>) : SourcePro
     override fun open(entry: SourceEntry): BufferedSource =
         okio.Buffer().apply { writeUtf8(files.getValue(entry.handle)) }
 }
+
+/** Provider yang mengetahui ukuran total paket (APK + split). */
+interface ApkSized { val apkBytes: Long }

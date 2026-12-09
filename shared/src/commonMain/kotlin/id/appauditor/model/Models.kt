@@ -144,7 +144,8 @@ data class Thresholds(
     val largeImageCountWarn: Double = 5.0, val largeImageCountCritical: Double = 20.0,
     val bundleWarn: Double = 1_000_000.0, val bundleCritical: Double = 3_000_000.0,
     val responseWarnMs: Double = 800.0, val responseCriticalMs: Double = 2_000.0,
-    val payloadWarn: Double = 1_000_000.0, val payloadCritical: Double = 3_000_000.0
+    val payloadWarn: Double = 1_000_000.0, val payloadCritical: Double = 3_000_000.0,
+    val apkWarn: Double = 50_000_000.0, val apkCritical: Double = 150_000_000.0
 )
 
 @Serializable
@@ -152,4 +153,10 @@ data class ScanConfig(
     val maxFileBytes: Long = 2L * 1024 * 1024,
     val maxLogBytes: Long = 50L * 1024 * 1024,
     val thresholds: Thresholds = Thresholds()
+)
+
+/** Aplikasi terinstal di perangkat (Android). */
+data class InstalledAppInfo(
+    val packageName: String, val label: String, val versionName: String?,
+    val isSystem: Boolean, val apkBytes: Long
 )

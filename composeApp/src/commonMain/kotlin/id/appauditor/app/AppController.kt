@@ -3,6 +3,7 @@ package id.appauditor.app
 import id.appauditor.data.AuditRepository
 import id.appauditor.db.AppAuditorDb
 import id.appauditor.domain.ScanOrchestrator
+import id.appauditor.domain.ScanPlan
 import id.appauditor.model.*
 import id.appauditor.platform.PlatformServices
 import id.appauditor.reporting.*
@@ -39,7 +40,7 @@ data class DashboardState(
 class AppController(val services: PlatformServices) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val repo = AuditRepository(AppAuditorDb(services.createDriver()))
-    private val orchestrator = ScanOrchestrator(repo, services)
+    private val orchestrator = ScanOrchestrator(repo, services, ScanPlan.defaultEngines() + services.extraEngines())
     private val pageSize = 50
 
     val stack = MutableStateFlow<List<Screen>>(listOf(Screen.Projects))
@@ -71,13 +72,15 @@ class AppController(val services: PlatformServices) {
     fun saveProject(existing: Project?, name: String, description: String, sourceUri: String, platform: String?,
                     targetUrl: String, dast: Boolean, logUri: String): Boolean {
         if (name.isBlank()) { toast("Nama proyek wajib diisi"); return false }
-        if (sourceUri.isBlank()) { toast("Pilih folder sumber proyek"); return false }
+        if (sourceUri.isBlank()) { toast("Pilih folder proyek atau aplikasi terinstal"); return false }
         val url = targetUrl.trim()
         if (url.isNotEmpty() && !(url.startsWith("http://") || url.startsWith("https://"))) { toast("URL target harus diawali http:// atau https://"); return false }
         if (dast && url.isEmpty()) { toast("Isi URL target untuk DAST"); return false }
         val now = nowMs()
-        val p = Project(existing?.id ?: newId(), name.trim(), description.ifBlank { null }, "LOCAL_DIRECTORY", sourceUri, platform,
-            url.ifEmpty { null }, dast && url.isNotEmpty(), logUri.ifBlank { null }, false, existing?.createdAt ?: now, now)
+        val installed = sourceUri.startsWith("app://")
+        val p = Project(existing?.id ?: newId(), name.trim(), description.ifBlank { null },
+            if (installed) ScanPlan.INSTALLED else "LOCAL_DIRECTORY", sourceUri, if (installed) "ANDROID" else platform,
+            url.ifEmpty { null }, dast && url.isNotEmpty(), if (installed) null else logUri.ifBlank { null }, false, existing?.createdAt ?: now, now)
         scope.launch { repo.saveProject(p, existing == null); withContext(Dispatchers.Default) { back() } }
         return true
     }

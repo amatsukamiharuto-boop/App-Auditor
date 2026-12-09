@@ -6,6 +6,7 @@ import id.appauditor.engine.security.Http
 import id.appauditor.model.*
 import id.appauditor.util.newId
 import id.appauditor.util.nowMs
+import id.appauditor.vfs.ApkSized
 import id.appauditor.vfs.FileTypes
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
@@ -41,6 +42,7 @@ class PerformanceEngine : AuditEngine {
         val details = top.joinToString(prefix = "[", postfix = "]") { "{\"path\":\"${esc(it.path)}\",\"bytes\":${it.size}}" }
         emit(metric(ctx, "TOTAL_ASSET_BYTES", totalAssets.toDouble(), "bytes", th.totalAssetWarn, th.totalAssetCritical, details))
         emit(metric(ctx, "LARGEST_ASSET_BYTES", (top.firstOrNull()?.size ?: 0L).toDouble(), "bytes", th.largestAssetWarn, th.largestAssetCritical, details))
+        (ctx.source as? ApkSized)?.let { emit(metric(ctx, "APK_SIZE_BYTES", it.apkBytes.toDouble(), "bytes", th.apkWarn, th.apkCritical)) }
         val bigImages = assets.count { it.extension in FileTypes.images && it.size > 500_000 }
         emit(metric(ctx, "LARGE_IMAGE_COUNT", bigImages.toDouble(), "count", th.largeImageCountWarn, th.largeImageCountCritical))
 
